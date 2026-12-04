@@ -1,0 +1,56 @@
+import pg from 'pg';
+import type { ControlCommand, Feature } from './domain.js';
+import type { FeatureStore } from './store.js';
+import { migrations } from './migrations.js';
+export class PostgresStore implements FeatureStore {
+  private constructor(private pool: pg.Pool) {}
+  static async open(connectionString: string, { schema = 'public' }: { schema?: string } = {}) {
+    if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) throw new Error('Invalid database schema');
+    const pool = new pg.Pool({ connectionString, options: `-c search_path=${schema}`, max: 10 });
+    const store = new PostgresStore(pool);
+    try {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`gitea-relay:migrate:${schema}`]);
+        await client.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+        await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+        for (const migration of migrations) {
+          const applied = await client.query('SELECT version FROM schema_migrations WHERE version=$1', [migration.version]);
+          if (applied.rowCount) continue;
+          await client.query(migration.sql);
+          await client.query('INSERT INTO schema_migrations(version) VALUES ($1)', [migration.version]);
+        }
+        await client.query('COMMIT');
+      } catch (error) { await client.query('ROLLBACK'); throw error; }
+      finally { client.release(); }
+      return store;
+    } catch (error) { await pool.end(); throw error; }
+  }
+  async accept(feature: Feature, command: ControlCommand): Promise<Feature> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Serialize retries on one command, including across server processes. Different commands proceed independently.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify([command.repository, command.id])]);
+      const prior = await client.query('SELECT payload_hash, feature_id FROM control_commands WHERE repository=$1 AND command_id=$2', [command.repository, command.id]);
+      let result: Feature;
+      if (prior.rowCount) {
+        if (prior.rows[0].payload_hash !== command.payloadHash) throw new Error('Command conflict');
+        const existing = await client.query('SELECT snapshot FROM features WHERE id=$1', [prior.rows[0].feature_id]);
+        result = existing.rows[0].snapshot;
+      } else {
+        await client.query('INSERT INTO features(id, repository, revision, snapshot, created_at) VALUES($1,$2,$3,$4,$5)', [feature.id, feature.repository, feature.revision, feature, feature.createdAt]);
+        await client.query('INSERT INTO control_commands(repository,command_id,kind,actor,payload_hash,feature_id,accepted_at) VALUES($1,$2,$3,$4,$5,$6,$7)', [command.repository, command.id, command.kind, command.actor, command.payloadHash, feature.id, command.acceptedAt]);
+        result = feature;
+      }
+      await client.query('COMMIT'); return result;
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  }
+  async get(id: string): Promise<Feature | undefined> {
+    const result = await this.pool.query('SELECT snapshot FROM features WHERE id=$1', [id]);
+    return result.rows[0]?.snapshot;
+  }
+  async close() { await this.pool.end(); }
+}
