@@ -48,6 +48,26 @@ export class PostgresStore implements FeatureStore {
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
   }
+  async publishPending(publish: (feature: Feature, save: (feature: Feature) => Promise<void>) => Promise<void>, initialize?: () => Promise<void>) {
+    const client = await this.pool.connect();
+    let locked = false;
+    try {
+      const lock = await client.query("SELECT pg_try_advisory_lock(hashtextextended(current_schema() || ':publication', 0)) AS locked");
+      locked = lock.rows[0].locked;
+      if (!locked) return;
+      await initialize?.();
+      const pending = await client.query("SELECT snapshot FROM features WHERE snapshot->'publication'->>'state' IS DISTINCT FROM 'published' ORDER BY created_at, id");
+      for (const row of pending.rows) await publish(row.snapshot, async feature => {
+        // Autocommit every intent/result while retaining the session lock across network calls.
+        // A killed worker releases its lock but never rolls back the durable attempted flag.
+        const result = await client.query('UPDATE features SET revision=$2, snapshot=$3 WHERE id=$1', [feature.id, feature.revision, feature]);
+        if (result.rowCount !== 1) throw new Error('Feature disappeared during publication');
+      });
+    } finally {
+      if (locked) { try { await client.query("SELECT pg_advisory_unlock(hashtextextended(current_schema() || ':publication', 0))"); } catch (error) { client.release(true); throw error; } }
+      client.release();
+    }
+  }
   async get(id: string): Promise<Feature | undefined> {
     const result = await this.pool.query('SELECT snapshot FROM features WHERE id=$1', [id]);
     return result.rows[0]?.snapshot;
