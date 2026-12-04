@@ -19,4 +19,8 @@ CREATE TABLE control_commands (
   feature_id uuid NOT NULL REFERENCES features(id),
   accepted_at timestamptz NOT NULL,
   PRIMARY KEY (repository, command_id)
+);` }, { version: 2, sql: `
+CREATE TABLE repository_readiness (
+  repository text PRIMARY KEY,
+  snapshot jsonb NOT NULL
 );` }];
