@@ -1,0 +1,29 @@
+{
+  "name": "gitea-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.15.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/cli.js",
+    "test": "vitest run",
+    "test:postgres": "vitest run test/postgres.test.ts",
+    "check": "tsc --noEmit",
+    "pretest": "npm run build",
+    "pretest:postgres": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "pg": "8.16.3",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/pg": "8.15.6",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}
