@@ -16,5 +16,3 @@ export async function serveStdio(orchestrator: Orchestrator, close: () => Promis
   await server.connect(new StdioServerTransport());
   return server;
 }
-
-

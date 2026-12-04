@@ -45,4 +45,3 @@ test.skipIf(!url)('stdio EOF releases database handles and exits without client 
   try { expect(await exited).toEqual([0, null]); }
   finally { clearTimeout(timer); const pool = new pg.Pool({ connectionString: url }); await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); await pool.end(); }
 }, 5000);
-

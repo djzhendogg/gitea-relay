@@ -6,4 +6,3 @@ export interface Principal { id: string; login: string; canWrite: boolean }
 export interface Feature { schemaVersion: 1; revision: number; id: string; repository: string; description: string; profile: string; status: 'queued'; createdBy: { id: string; login: string }; createdAt: string }
 export interface ControlCommand { id: string; repository: string; kind: 'start_feature'; actor: Feature['createdBy']; payloadHash: string; featureId: string; acceptedAt: string }
 export interface IdentityGateway { verify(credential: string, repository: string): Promise<Principal> }
-
