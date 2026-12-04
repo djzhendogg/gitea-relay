@@ -10,7 +10,7 @@ const url = process.env.TEST_DATABASE_URL;
 function data(result: any) { expect(result.isError).not.toBe(true); return JSON.parse(result.content[0].text); }
 test.skipIf(!url)('production CLI authenticates real MCP caller and independent worker publishes after submitting client exits', async () => {
   const schema = `test_${randomUUID().replaceAll('-', '')}`; const upstream = await giteaStandIn();
-  const env = { ...process.env as Record<string,string>, DATABASE_URL: url!, DATABASE_SCHEMA: schema, GITEA_MCP_URL: upstream.url, GITEA_REPOSITORY: 'team/project', GITEA_PROJECT_ID: '3', GITEA_SERVICE_TOKEN: 'service' };
+  const env = { ...process.env as Record<string,string>, DATABASE_URL: url!, DATABASE_SCHEMA: schema, GITEA_MCP_URL: upstream.url, GITEA_REPOSITORY: 'team/project', GITEA_PROJECT_ID: '3', GITEA_SERVICE_TOKEN: 'service', GITEA_API_URL: 'https://gitea.example', RELAY_CONTAINER_POLICY: JSON.stringify({ images: [], services: {} }) };
   const clients: Client[] = []; let worker: ReturnType<typeof spawn> | undefined;
   const connect = async () => { const client = new Client({ name: 'production-client', version: '1' }); clients.push(client); await client.connect(new StdioClientTransport({ command: process.execPath, args: ['dist/cli.js'], env, stderr: 'pipe' })); return client; };
   try {

@@ -2,6 +2,7 @@ import pg from 'pg';
 import type { ControlCommand, Feature } from './domain.js';
 import type { FeatureStore } from './store.js';
 import { migrations } from './migrations.js';
+import type { ReadinessResult } from './readiness.js';
 export class PostgresStore implements FeatureStore {
   private constructor(private pool: pg.Pool) {}
   static async open(connectionString: string, { schema = 'public' }: { schema?: string } = {}) {
@@ -73,4 +74,13 @@ export class PostgresStore implements FeatureStore {
     return result.rows[0]?.snapshot;
   }
   async close() { await this.pool.end(); }
+  async saveReadiness(result: ReadinessResult) {
+    await this.pool.query('INSERT INTO repository_readiness(repository,snapshot) VALUES($1,$2) ON CONFLICT(repository) DO UPDATE SET snapshot=EXCLUDED.snapshot', [result.repository, result]);
+  }
+  async getReadiness(repository: string): Promise<ReadinessResult | undefined> {
+    return (await this.pool.query('SELECT snapshot FROM repository_readiness WHERE repository=$1', [repository])).rows[0]?.snapshot;
+  }
+  async completeReadiness(result: ReadinessResult) {
+    return (await this.pool.query("UPDATE repository_readiness SET snapshot=$2 WHERE repository=$1 AND snapshot->>'validationId'=$3", [result.repository, result, result.validationId])).rowCount === 1;
+  }
 }
